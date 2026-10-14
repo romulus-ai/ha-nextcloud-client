@@ -20,6 +20,9 @@ configuration:
   mqtt_discovery_prefix:
     name: MQTT-Discovery-Praefix
     description: In der Home-Assistant-MQTT-Integration eingestellter Discovery-Praefix.
+  debug:
+    name: Debug-Protokollierung
+    description: Startet nextcloudcmd mit --logdebug und schreibt die komplette Ausgabe ins App-Protokoll. Nur zur Fehlersuche aktivieren.
   syncs:
     name: Sync-Jobs
     description: Bidirektionale Ordnerabgleiche. Alle Felder sind in der Dokumentation beschrieben.

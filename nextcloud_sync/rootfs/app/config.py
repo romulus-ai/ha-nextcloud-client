@@ -39,6 +39,7 @@ class DaemonConfig:
     mqtt_enabled: bool
     mqtt_discovery_prefix: str
     syncs: list[SyncJob]
+    debug: bool = False
 
 
 def _normalize_remote_path(value: str) -> str:
@@ -115,6 +116,7 @@ def load_config(
     max_parallel_jobs = int(raw.get("max_parallel_jobs", 2))
     mqtt_enabled = bool(raw.get("mqtt_enabled", True))
     mqtt_discovery_prefix = str(raw.get("mqtt_discovery_prefix") or "homeassistant").strip()
+    debug = bool(raw.get("debug", False))
     if default_interval < 60:
         raise ValueError("sync_interval must be >= 60")
     if not 60 <= timeout <= 86400:
@@ -187,4 +189,5 @@ def load_config(
         mqtt_enabled=mqtt_enabled,
         mqtt_discovery_prefix=mqtt_discovery_prefix,
         syncs=syncs,
+        debug=debug,
     )

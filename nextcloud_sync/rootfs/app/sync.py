@@ -126,6 +126,8 @@ class SyncRunner:
             cmd.extend(["--uplimit", str(job.upload_limit)])
         if job.download_limit:
             cmd.extend(["--downlimit", str(job.download_limit)])
+        if self._config.debug:
+            cmd.append("--logdebug")
 
         cmd.extend([str(job.local), self._config.nextcloud.url])
 
@@ -144,9 +146,16 @@ class SyncRunner:
 
         output_lines: deque[str] = deque(maxlen=200)
         assert process.stdout is not None
+        debug = self._config.debug
+        password = self._config.nextcloud.password
 
         def read_output() -> None:
-            output_lines.extend(process.stdout)
+            for line in process.stdout:
+                output_lines.append(line)
+                if debug:
+                    text = _sanitize_output(line, password)
+                    if text:
+                        LOGGER.info("[%s] nextcloudcmd: %s", job.name, text)
 
         output_reader = threading.Thread(target=read_output, daemon=True)
         output_reader.start()

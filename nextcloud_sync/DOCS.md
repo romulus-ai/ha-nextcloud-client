@@ -23,6 +23,7 @@ max_retries: 2
 max_parallel_jobs: 2
 mqtt_enabled: true
 mqtt_discovery_prefix: homeassistant
+debug: false
 syncs:
   - id: backups
     name: Home Assistant Backups
@@ -65,6 +66,12 @@ die Synchronisation nicht, die Sensoren bleiben dann jedoch aus.
 `mqtt_discovery_prefix` muss dem Discovery-Praefix der MQTT-Integration
 entsprechen. Der Standard ist `homeassistant`.
 
+`debug` startet `nextcloudcmd` mit `--logdebug` und schreibt dessen komplette
+Ausgabe zeilenweise ins App-Protokoll. Das App-Passwort wird dabei durch `***`
+ersetzt, `nextcloudcmd` selbst protokolliert keine Authorization-Header. Die
+Ausgabe ist sehr umfangreich; die Option sollte nur zur Fehlersuche aktiviert
+und danach wieder ausgeschaltet werden. Standard ist `false`.
+
 ## Job-Optionen
 
 `id` ist eine dauerhafte, eindeutige ID. Erlaubt sind Kleinbuchstaben, Zahlen,
@@ -103,6 +110,11 @@ Wenn MQTT verfuegbar ist, wird jeder Job als eigenes Geraet angelegt:
 
 Der Statussensor enthaelt zusaetzlich unter anderem Laufzeit, Exitcode,
 naechsten Lauf und eine gekuerzte Fehlermeldung als Attribute.
+
+Status und Problem-Sensor zeigen immer das Ergebnis des letzten
+abgeschlossenen Laufs. Waehrend ein Sync laeuft, bleibt ein bestehender Fehler
+also sichtbar; das Attribut `running` ist dann `true`. Ein ungeloester Fehler
+bleibt auch nach einem Neustart der App bestehen, bis ein Sync erfolgreich ist.
 
 Nach einer Quittierung wechselt der Status auf `OK` und der Problem-Sensor wird
 deaktiviert. Identische Folgeereignisse bleiben quittiert und erhoehen den
@@ -147,6 +159,12 @@ bleibt aktiv, damit andere Dateien weiter synchronisiert werden. Wenn
 `nextcloudcmd` eine Wartezeit meldet, enthaelt die Warn-Logzeile den daraus
 berechneten voraussichtlichen Zeitpunkt fuer einen erneuten Versuch der Datei.
 Der lokale Sync-Journal wird dabei nicht veraendert oder geloescht.
+
+Reicht die Fehlermeldung nicht aus, etwa bei `Connection closed`, kann `debug`
+voruebergehend aktiviert werden. Das Protokoll zeigt dann jede HTTP-Anfrage
+von `nextcloudcmd` mit ihrer `X-Request-ID`, sodass sich der fehlschlagende
+Schritt eines Uploads eingrenzen und mit dem Nextcloud-Serverprotokoll
+abgleichen laesst.
 
 Fehlende Sensoren deuten meist darauf hin, dass kein MQTT-Dienst eingerichtet
 ist, MQTT Discovery deaktiviert ist oder ein abweichender Discovery-Praefix

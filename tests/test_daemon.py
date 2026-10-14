@@ -2,7 +2,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -45,7 +45,7 @@ class NextcloudDaemonTest(unittest.TestCase):
             daemon._statuses.update(job.id, consecutive_failures=2)
             daemon._mqtt = Mock()
             daemon._issue_lock = threading.RLock()
-            now = datetime(2026, 8, 18, 10, 0, tzinfo=timezone.utc)
+            now = datetime(2026, 8, 18, 10, 0, tzinfo=UTC)
 
             with (
                 self.assertLogs("nextcloud-daemon", level="WARNING") as logs,
@@ -87,7 +87,7 @@ class NextcloudDaemonTest(unittest.TestCase):
             daemon._statuses.ensure(job)
             daemon._mqtt = Mock()
             daemon._issue_lock = threading.RLock()
-            now = datetime(2026, 8, 18, 10, 0, tzinfo=timezone.utc)
+            now = datetime(2026, 8, 18, 10, 0, tzinfo=UTC)
 
             with (
                 patch("daemon.datetime") as mocked_datetime,
@@ -169,6 +169,41 @@ class NextcloudDaemonTest(unittest.TestCase):
             self.assertEqual(different["state"], "error")
             self.assertEqual(different["consecutive_failures"], 2)
             self.assertIsNone(different["acknowledged_issue_id"])
+
+    def test_keeps_previous_result_while_a_run_is_in_progress(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            job = SyncJob("backup", "Backup", True, root, "/Backup", 300, 0, 0, [])
+            daemon = NextcloudDaemon.__new__(NextcloudDaemon)
+            daemon._runner = Mock()
+            daemon._runner.run_job.side_effect = SyncError("connection closed", exit_code=1)
+            daemon._statuses = StatusStore(root / "status")
+            daemon._statuses.ensure(job)
+            daemon._mqtt = Mock()
+            daemon._issue_lock = threading.RLock()
+
+            with self.assertLogs("nextcloud-daemon", level="ERROR"):
+                daemon._run_job(job)
+            failed = daemon._statuses.get(job.id)
+            self.assertEqual(failed["state"], "error")
+            self.assertFalse(failed["running"])
+
+            during_run: list[dict[str, object]] = []
+            daemon._mqtt.reset_mock()
+            daemon._runner.run_job.side_effect = lambda _job: during_run.append(
+                daemon._statuses.get(job.id)
+            )
+            daemon._run_job(job)
+
+            self.assertEqual(during_run[0]["state"], "error")
+            self.assertTrue(during_run[0]["running"])
+            self.assertEqual(during_run[0]["last_error"], "connection closed")
+            published = [call.args[1] for call in daemon._mqtt.publish_state.call_args_list]
+            self.assertEqual(published[0]["state"], "error")
+            self.assertTrue(published[0]["running"])
+            self.assertEqual(published[-1]["state"], "success")
+            self.assertFalse(published[-1]["running"])
+            self.assertEqual(published[-1]["consecutive_failures"], 0)
 
     def test_acknowledges_warning_saved_before_issue_ids_existed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

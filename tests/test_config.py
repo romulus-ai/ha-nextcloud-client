@@ -56,6 +56,17 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.nextcloud.url, "https://cloud.example.com")
         self.assertEqual(config.syncs[0].id, "backups")
         self.assertTrue(config.syncs[0].local.is_dir())
+        self.assertFalse(config.debug)
+
+    def test_reads_debug_option(self) -> None:
+        path = self._write([self._job()])
+        options = json.loads(path.read_text(encoding="utf-8"))
+        options["debug"] = True
+        path.write_text(json.dumps(options), encoding="utf-8")
+
+        config = load_config(str(path), allowed_roots=(self.root,))
+
+        self.assertTrue(config.debug)
 
     def test_rejects_duplicate_ids(self) -> None:
         with self.assertRaisesRegex(ValueError, "duplicate sync id"):

@@ -36,6 +36,27 @@ class StatusStoreTest(unittest.TestCase):
             parsed = json.loads((directory / "status" / "test.json").read_text(encoding="utf-8"))
             self.assertEqual(parsed["job_id"], "test")
 
+    def test_restart_keeps_error_and_resets_stale_running_state(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            job = SyncJob("test", "Test", True, directory, "/Test", 300, 0, 0, [])
+            status_dir = directory / "status"
+            status_dir.mkdir()
+
+            (status_dir / "test.json").write_text(
+                json.dumps({"state": "error", "running": True}), encoding="utf-8"
+            )
+            restored = StatusStore(status_dir).ensure(job)
+            self.assertEqual(restored["state"], "error")
+            self.assertFalse(restored["running"])
+
+            (status_dir / "test.json").write_text(
+                json.dumps({"state": "running"}), encoding="utf-8"
+            )
+            legacy = StatusStore(status_dir).ensure(job)
+            self.assertEqual(legacy["state"], "idle")
+            self.assertFalse(legacy["running"])
+
 
 if __name__ == "__main__":
     unittest.main()

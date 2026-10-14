@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.4
+
+- Add the `debug` option, which runs `nextcloudcmd` with `--logdebug` and writes
+  its redacted output to the app log for troubleshooting
+- Install the Qt SQLite driver so `nextcloudcmd` no longer warns that
+  `QSQLITE` is not loaded
+- Keep the result of the previous run in the status sensors while a sync is in
+  progress instead of reporting `OK` during every attempt; a new `running`
+  attribute shows an active sync
+- Keep an unresolved error across app restarts and when a run is cancelled
+
 ## 0.1.3
 
 - Add one MQTT button per job to acknowledge the current warning or error

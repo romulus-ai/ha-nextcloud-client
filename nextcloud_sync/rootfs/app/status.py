@@ -25,13 +25,19 @@ class StatusStore:
             except (FileNotFoundError, json.JSONDecodeError, OSError):
                 pass
 
+            previous_state = state.get("state", "idle")
+            if previous_state in {"running", "disabled"}:
+                # "running" (written before 0.1.4) is stale after a restart, and
+                # "disabled" no longer applies once a job is enabled again.
+                previous_state = "idle"
             state.update(
                 {
                     "job_id": job.id,
                     "name": job.name,
                     "local": str(job.local),
                     "remote": job.remote,
-                    "state": "disabled" if not job.enabled else state.get("state", "idle"),
+                    "state": "disabled" if not job.enabled else previous_state,
+                    "running": False,
                     "last_start": state.get("last_start"),
                     "last_success": state.get("last_success"),
                     "duration_seconds": state.get("duration_seconds"),

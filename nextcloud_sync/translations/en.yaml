@@ -20,6 +20,9 @@ configuration:
   mqtt_discovery_prefix:
     name: MQTT Discovery prefix
     description: Discovery prefix configured in the Home Assistant MQTT integration.
+  debug:
+    name: Debug logging
+    description: Run nextcloudcmd with --logdebug and write its full output to the app log. Enable only for troubleshooting.
   syncs:
     name: Sync jobs
     description: Bidirectional folder synchronization jobs. See the documentation for all fields.

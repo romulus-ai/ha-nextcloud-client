@@ -15,7 +15,8 @@ LABEL \
 RUN apk add --no-cache \
     nextcloud-client \
     py3-paho-mqtt \
-    python3
+    python3 \
+    qt6-qtbase-sqlite
 
 COPY run.sh /run.sh
 COPY rootfs /

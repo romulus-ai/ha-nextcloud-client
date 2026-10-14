@@ -7,7 +7,7 @@ import re
 import signal
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from config import SyncJob, load_config
 from mqtt_status import MqttStatusPublisher
@@ -51,6 +51,11 @@ class NextcloudDaemon:
         self._install_signal_handlers()
         self._mqtt.start(self._config.syncs, self._statuses.all())
         LOGGER.info("daemon started with %s sync job(s)", len(self._config.syncs))
+        if self._config.debug:
+            LOGGER.warning(
+                "debug logging is enabled; nextcloudcmd output is written to the log "
+                "(disable it again after troubleshooting)"
+            )
         try:
             self._workers = [
                 threading.Thread(
@@ -91,12 +96,13 @@ class NextcloudDaemon:
     def _run_job(self, job: SyncJob) -> None:
         started_monotonic = time.monotonic()
         started_at = _utc_now()
+        # Keep the result of the previous run in "state" while this run is in
+        # progress, so an ongoing problem is not reported as OK on every attempt.
         state = self._statuses.update(
             job.id,
-            state="running",
+            running=True,
             last_start=started_at,
             next_run=None,
-            last_error=None,
         )
         self._mqtt.publish_state(job.id, state)
 
@@ -106,13 +112,12 @@ class NextcloudDaemon:
             duration = round(time.monotonic() - started_monotonic, 3)
             state = self._statuses.update(
                 job.id,
-                state="idle",
+                running=False,
                 duration_seconds=duration,
-                exit_code=None,
                 next_run=None,
-                last_error="sync cancelled during shutdown",
             )
             self._mqtt.publish_state(job.id, state)
+            LOGGER.info("[%s] sync cancelled during shutdown", job.name)
             return
         except SyncWarning as warning:
             duration = round(time.monotonic() - started_monotonic, 3)
@@ -138,7 +143,8 @@ class NextcloudDaemon:
 
         state = self._statuses.update(
             job.id,
-            next_run=(datetime.now(timezone.utc) + timedelta(seconds=job.interval)).isoformat(),
+            running=False,
+            next_run=(datetime.now(UTC) + timedelta(seconds=job.interval)).isoformat(),
         )
         self._mqtt.publish_state(job.id, state)
 
@@ -183,7 +189,7 @@ class NextcloudDaemon:
         if isinstance(issue, SyncWarning):
             retry_time = ""
             if issue.retry_after_seconds is not None:
-                estimated_retry = datetime.now(timezone.utc) + timedelta(
+                estimated_retry = datetime.now(UTC) + timedelta(
                     seconds=issue.retry_after_seconds
                 )
                 retry_time = (
@@ -238,7 +244,7 @@ class NextcloudDaemon:
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _issue_fingerprint(issue: SyncError) -> str:

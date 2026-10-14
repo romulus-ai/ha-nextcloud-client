@@ -27,7 +27,7 @@ class SyncRunnerTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
-    def _config(self, max_retries: int = 0, timeout: int = 10) -> DaemonConfig:
+    def _config(self, max_retries: int = 0, timeout: int = 10, debug: bool = False) -> DaemonConfig:
         return DaemonConfig(
             nextcloud=NextcloudConfig("https://cloud.example.com", "ha", "top-secret"),
             sync_interval=300,
@@ -37,7 +37,23 @@ class SyncRunnerTest(unittest.TestCase):
             mqtt_enabled=False,
             mqtt_discovery_prefix="homeassistant",
             syncs=[],
+            debug=debug,
         )
+
+    def _capture_args(self, config: DaemonConfig) -> list[str]:
+        capture = self.root / "capture.json"
+        executable = self._script(
+            "python3 -c 'import json, os, sys; "
+            "json.dump(sys.argv[1:], open(os.environ[\"CAPTURE\"], \"w\"))' \"$@\"\n"
+        )
+        with patch.dict(os.environ, {"CAPTURE": str(capture)}):
+            SyncRunner(
+                config,
+                threading.Event(),
+                state_dir=self.root / "state",
+                executable=str(executable),
+            ).run_job(self._job())
+        return json.loads(capture.read_text(encoding="utf-8"))
 
     def _job(self) -> SyncJob:
         return SyncJob(
@@ -90,6 +106,49 @@ class SyncRunnerTest(unittest.TestCase):
         self.assertIn("--downlimit", result["args"])
         retry_option = result["args"].index("--max-sync-retries")
         self.assertEqual(result["args"][retry_option + 1], "3")
+        self.assertNotIn("--logdebug", result["args"])
+
+    def test_debug_adds_logdebug_before_positional_arguments(self) -> None:
+        args = self._capture_args(self._config(debug=True))
+
+        self.assertIn("--logdebug", args)
+        self.assertEqual(args[-2:], [str(self.local), "https://cloud.example.com"])
+        self.assertLess(args.index("--logdebug"), len(args) - 2)
+
+    def test_debug_streams_redacted_output_to_log(self) -> None:
+        executable = self._script(
+            'printf "[ debug nextcloud.sync.engine ]: using top-secret\\n\\n"\n'
+            'printf "[ info nextcloud.sync.accessmanager ]: PUT chunk\\n"\n'
+        )
+        runner = SyncRunner(
+            self._config(debug=True),
+            threading.Event(),
+            state_dir=self.root / "state",
+            executable=str(executable),
+        )
+
+        with self.assertLogs("nextcloud-sync", level="INFO") as logs:
+            runner.run_job(self._job())
+
+        output = "\n".join(logs.output)
+        self.assertIn("[Test] nextcloudcmd: [ debug nextcloud.sync.engine ]: using ***", output)
+        self.assertIn("[Test] nextcloudcmd: [ info nextcloud.sync.accessmanager ]: PUT chunk", output)
+        self.assertNotIn("top-secret", output)
+        self.assertEqual(sum("nextcloudcmd:" in line for line in logs.output), 2)
+
+    def test_does_not_stream_output_without_debug(self) -> None:
+        executable = self._script('printf "[ info nextcloud.sync.engine ]: noisy\\n"\n')
+        runner = SyncRunner(
+            self._config(),
+            threading.Event(),
+            state_dir=self.root / "state",
+            executable=str(executable),
+        )
+
+        with self.assertLogs("nextcloud-sync", level="INFO") as logs:
+            runner.run_job(self._job())
+
+        self.assertFalse(any("nextcloudcmd:" in line for line in logs.output))
 
     def test_redacts_password_from_error(self) -> None:
         executable = self._script('printf "failure top-secret\\n"\nexit 4\n')
