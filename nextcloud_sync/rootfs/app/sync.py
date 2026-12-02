@@ -108,6 +108,7 @@ class SyncRunner:
         raise last_error
 
     def _run_once(self, job: SyncJob, job_state: Path) -> None:
+        _ensure_local_directory(job)
         _validate_job_path(job)
         cmd = [
             self._executable,
@@ -279,6 +280,23 @@ def _truncate_output(value: str) -> str:
     if not lines:
         return ""
     return lines[-1][: MAX_ERROR_LENGTH - 3] + "..."
+
+
+def _ensure_local_directory(job: SyncJob) -> None:
+    if job.local.exists() or job.local.is_symlink():
+        return
+    try:
+        # Only create the last path component, so a disconnected disk or network
+        # share is not silently recreated on Home Assistant's internal storage.
+        job.local.mkdir()
+    except FileExistsError:
+        return
+    except OSError as err:
+        raise SyncError(
+            f"local path is unavailable, is the storage connected? {err}",
+            retryable=False,
+        ) from err
+    LOGGER.info("[%s] created local directory %s", job.name, job.local)
 
 
 def _validate_job_path(job: SyncJob) -> None:

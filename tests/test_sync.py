@@ -277,6 +277,38 @@ class SyncRunnerTest(unittest.TestCase):
         with self.assertRaisesRegex(SyncError, "symbolic link"):
             runner.run_job(job)
 
+    def test_creates_missing_local_directory_when_parent_exists(self) -> None:
+        job = self._job()
+        job.local.rmdir()
+        runner = SyncRunner(
+            self._config(),
+            threading.Event(),
+            state_dir=self.root / "state",
+            executable=str(self._script("exit 0\n")),
+        )
+
+        runner.run_job(job)
+
+        self.assertTrue(job.local.is_dir())
+
+    def test_skips_job_when_storage_is_missing(self) -> None:
+        marker = self.root / "called"
+        job = self._job()
+        job.local = self.root / "usb_disk" / "nextcloud"
+        runner = SyncRunner(
+            self._config(max_retries=2),
+            threading.Event(),
+            state_dir=self.root / "state",
+            executable=str(self._script(f"touch {marker}\n")),
+        )
+
+        with self.assertRaisesRegex(SyncError, "local path is unavailable") as raised:
+            runner.run_job(job)
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertFalse((self.root / "usb_disk").exists())
+        self.assertFalse(marker.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

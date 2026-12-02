@@ -141,7 +141,7 @@ class MqttStatusPublisher:
             "name": f"Nextcloud Sync {job.name}",
             "manufacturer": "romulus-ai",
             "model": "Nextcloud Sync Job",
-            "sw_version": os.environ.get("BUILD_VERSION", "0.1.4"),
+            "sw_version": os.environ.get("BUILD_VERSION", "0.1.5"),
         }
         origin = {
             "name": "Nextcloud Sync add-on",

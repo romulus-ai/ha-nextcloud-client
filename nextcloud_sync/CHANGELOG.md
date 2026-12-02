@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+
+- Start the app even if the storage of a sync job is not available, for example
+  a disconnected USB disk; only the affected job is skipped and reported as an
+  error until the storage is back
+- Create a missing local folder only if its parent exists, so a disconnected
+  disk or network share is no longer recreated on internal storage
+
 ## 0.1.4
 
 - Add the `debug` option, which runs `nextcloudcmd` with `--logdebug` and writes

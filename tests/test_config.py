@@ -50,12 +50,12 @@ class ConfigTest(unittest.TestCase):
             "exclude": ["*.tmp"],
         }
 
-    def test_loads_valid_config_and_creates_local_directory(self) -> None:
+    def test_loads_valid_config_without_touching_local_directory(self) -> None:
         config = load_config(str(self._write([self._job()])), allowed_roots=(self.root,))
 
         self.assertEqual(config.nextcloud.url, "https://cloud.example.com")
         self.assertEqual(config.syncs[0].id, "backups")
-        self.assertTrue(config.syncs[0].local.is_dir())
+        self.assertFalse(config.syncs[0].local.exists())
         self.assertFalse(config.debug)
 
     def test_reads_debug_option(self) -> None:

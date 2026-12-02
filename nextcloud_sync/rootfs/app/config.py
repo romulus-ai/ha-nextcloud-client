@@ -162,7 +162,6 @@ def load_config(
         ):
             raise ValueError(f"remote path for '{name}' overlaps another sync job")
 
-        local.mkdir(parents=True, exist_ok=True)
         syncs.append(
             SyncJob(
                 id=job_id,

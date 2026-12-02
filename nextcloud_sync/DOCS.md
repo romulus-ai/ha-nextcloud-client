@@ -83,7 +83,17 @@ sie fuer Statusdateien und Entity-IDs verwendet wird.
 `enabled` schaltet den Job ein oder aus.
 
 `local` ist ein absoluter Pfad unter `/backup`, `/share` oder `/media`.
-Ueberlappende Pfade mehrerer Jobs werden abgelehnt.
+Ueberlappende Pfade mehrerer Jobs werden abgelehnt. Fehlt der Ordner, legt die
+App vor dem Abgleich nur die letzte Pfadebene an. Ist schon der uebergeordnete
+Ordner nicht vorhanden, wird der Job mit einem Fehler uebersprungen und beim
+naechsten Intervall erneut versucht; die uebrigen Jobs laufen weiter.
+
+Externe Datentraeger lassen sich unter **Einstellungen > System > Speicher >
+Speicher hinzufuegen > Local disk** mit der Verwendung *Media* oder *Share*
+einbinden und erscheinen dann unter `/media/<Name>` bzw. `/share/<Name>`. Als
+`local` sollte ein Unterordner auf dem Datentraeger verwendet werden, zum
+Beispiel `/media/nc_usb/nextcloud`. So wird bei getrenntem Datentraeger nichts
+auf dem internen Speicher angelegt.
 
 `remote` ist ein Ordner innerhalb von Nextcloud. Der Nextcloud-Wurzelordner
 kann aus Sicherheitsgruenden nicht als Ziel verwendet werden. Der Ordner muss
