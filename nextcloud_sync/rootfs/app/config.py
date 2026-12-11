@@ -27,6 +27,7 @@ class SyncJob:
     upload_limit: int
     download_limit: int
     exclude: list[str]
+    require_mount: bool = False
 
 
 @dataclass
@@ -173,6 +174,7 @@ def load_config(
                 upload_limit=upload_limit,
                 download_limit=download_limit,
                 exclude=exclude,
+                require_mount=bool(item.get("require_mount", False)),
             )
         )
 

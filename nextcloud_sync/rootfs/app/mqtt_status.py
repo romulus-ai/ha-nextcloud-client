@@ -20,7 +20,9 @@ COMPONENTS = (
     "last_success",
     "consecutive_failures",
     "acknowledge",
+    "reset_journal",
 )
+BUTTON_COMPONENTS = {"acknowledge", "reset_journal"}
 
 
 class MqttStatusPublisher:
@@ -30,6 +32,7 @@ class MqttStatusPublisher:
         discovery_prefix: str,
         known_jobs_path: Path = Path("/data/mqtt_jobs.json"),
         acknowledge_issue: Callable[[str], None] | None = None,
+        reset_journal_check: Callable[[str], None] | None = None,
     ) -> None:
         self._enabled = enabled
         self._discovery_prefix = discovery_prefix
@@ -38,7 +41,10 @@ class MqttStatusPublisher:
         self._jobs: dict[str, SyncJob] = {}
         self._states: dict[str, dict[str, Any]] = {}
         self._connected = threading.Event()
-        self._acknowledge_issue = acknowledge_issue
+        self._button_actions = {
+            "acknowledge": acknowledge_issue,
+            "reset_journal": reset_journal_check,
+        }
 
     def start(self, jobs: list[SyncJob], states: dict[str, dict[str, Any]]) -> None:
         self._jobs = {job.id: job for job in jobs}
@@ -106,7 +112,8 @@ class MqttStatusPublisher:
 
         client.publish(f"{BASE_TOPIC}/availability", "online", retain=True)
         for job_id in self._jobs:
-            client.subscribe(f"{BASE_TOPIC}/{job_id}/acknowledge")
+            for action in self._button_actions:
+                client.subscribe(f"{BASE_TOPIC}/{job_id}/{action}")
         self._remove_stale_discovery()
         for job in self._jobs.values():
             self._publish_discovery(job)
@@ -124,14 +131,14 @@ class MqttStatusPublisher:
         if (
             len(parts) != 3
             or parts[0] != BASE_TOPIC
-            or parts[2] != "acknowledge"
             or parts[1] not in self._jobs
             or message.payload != b"PRESS"
             or getattr(message, "retain", False)
-            or self._acknowledge_issue is None
         ):
             return
-        self._acknowledge_issue(parts[1])
+        action = self._button_actions.get(parts[2])
+        if action is not None:
+            action(parts[1])
 
     def _publish_discovery(self, job: SyncJob) -> None:
         state_topic = f"{BASE_TOPIC}/{job.id}/state"
@@ -200,6 +207,17 @@ class MqttStatusPublisher:
                 "entity_category": "diagnostic",
                 "icon": "mdi:check-circle-outline",
             },
+            "reset_journal": {
+                "availability_topic": availability_topic,
+                "device": device,
+                "origin": origin,
+                "name": "Reset sync database check",
+                "unique_id": f"nextcloud_sync_{job.id}_reset_journal",
+                "command_topic": f"{BASE_TOPIC}/{job.id}/reset_journal",
+                "payload_press": "PRESS",
+                "entity_category": "config",
+                "icon": "mdi:database-refresh",
+            },
         }
 
         for component, payload in payloads.items():
@@ -251,7 +269,7 @@ class MqttStatusPublisher:
 def _component_domain(component: str) -> str:
     if component == "problem":
         return "binary_sensor"
-    if component == "acknowledge":
+    if component in BUTTON_COMPONENTS:
         return "button"
     return "sensor"
 

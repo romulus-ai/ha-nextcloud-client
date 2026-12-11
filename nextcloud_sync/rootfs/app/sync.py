@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -10,12 +11,15 @@ import time
 from collections import deque
 from pathlib import Path
 
-from config import DaemonConfig, SyncJob
+from config import DEFAULT_ALLOWED_ROOTS, DaemonConfig, SyncJob
 
 LOGGER = logging.getLogger("nextcloud-sync")
 
 
 MAX_ERROR_LENGTH = 4000
+JOURNAL_PATTERNS = (".sync_*.db", "._sync_*.db")
+JOURNAL_MARKER = "journal.json"
+MOUNT_ESCAPE_PATTERN = re.compile(r"\\([0-7]{3})")
 BLACKLISTED_ERROR_PATTERN = re.compile(
     r'Could not complete propagation of "(?P<path>.+?)".*'
     r"with status OCC::SyncFileItem::BlacklistedError.*"
@@ -74,12 +78,23 @@ class SyncRunner:
         stop_event: threading.Event,
         state_dir: Path = Path("/data/jobs"),
         executable: str = "nextcloudcmd",
+        allowed_roots: tuple[Path, ...] = DEFAULT_ALLOWED_ROOTS,
+        mountinfo_path: Path = Path("/proc/self/mountinfo"),
     ) -> None:
         self._config = config
         self._stop_event = stop_event
         self._state_dir = state_dir
         self._executable = executable
+        self._allowed_roots = allowed_roots
+        self._mountinfo_path = mountinfo_path
         self._state_dir.mkdir(parents=True, exist_ok=True)
+
+    def reset_journal_check(self, job_id: str) -> bool:
+        try:
+            (self._state_dir / job_id / JOURNAL_MARKER).unlink()
+        except FileNotFoundError:
+            return False
+        return True
 
     def run_job(self, job: SyncJob) -> None:
         job_state = self._state_dir / job.id
@@ -108,8 +123,11 @@ class SyncRunner:
         raise last_error
 
     def _run_once(self, job: SyncJob, job_state: Path) -> None:
+        if job.require_mount:
+            _require_mounted_storage(job, self._allowed_roots, self._mountinfo_path)
         _ensure_local_directory(job)
         _validate_job_path(job)
+        _require_known_journal(job, job_state)
         cmd = [
             self._executable,
             "--max-sync-retries",
@@ -189,6 +207,7 @@ class SyncRunner:
         output_reader.join(timeout=2)
         output = _sanitize_output("".join(output_lines), self._config.nextcloud.password)
         _close_process_streams(process)
+        _remember_journal(job, job_state)
 
         if "Usage: nextcloudcmd" in output:
             raise SyncError("nextcloudcmd rejected its command-line options")
@@ -306,6 +325,106 @@ def _validate_job_path(job: SyncJob) -> None:
         raise SyncError(f"local path is unavailable: {err}") from err
     if current != job.local or not current.is_dir():
         raise SyncError("local path changed or became a symbolic link after startup")
+
+
+def _require_mounted_storage(
+    job: SyncJob,
+    allowed_roots: tuple[Path, ...],
+    mountinfo_path: Path,
+) -> None:
+    root = _storage_root(job.local, allowed_roots)
+    # Every path between the storage root (exclusive) and the job folder
+    # (inclusive) may be the mount point of the external disk or share.
+    lineage = [job.local, *job.local.parents]
+    candidates = lineage[: lineage.index(root)] if root is not None else []
+
+    mount_points = _read_mount_points(mountinfo_path)
+    if mount_points is not None:
+        mounted = any(path in mount_points for path in candidates)
+    else:
+        mounted = root is not None and _differs_from_root_device(candidates, root)
+
+    if not mounted:
+        raise SyncError(
+            f"storage is not mounted: no mount point found between {root or '/'} "
+            f"and {job.local}, sync skipped",
+            retryable=False,
+        )
+
+
+def _storage_root(local: Path, allowed_roots: tuple[Path, ...]) -> Path | None:
+    for root in allowed_roots:
+        resolved = root.resolve(strict=False)
+        if local == resolved or resolved in local.parents:
+            return resolved
+    return None
+
+
+def _read_mount_points(mountinfo_path: Path) -> set[Path] | None:
+    try:
+        lines = mountinfo_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    mount_points: set[Path] = set()
+    for line in lines:
+        fields = line.split()
+        if len(fields) > 4:
+            mount_point = MOUNT_ESCAPE_PATTERN.sub(
+                lambda match: chr(int(match.group(1), 8)), fields[4]
+            )
+            mount_points.add(Path(mount_point))
+    return mount_points
+
+
+def _differs_from_root_device(candidates: list[Path], root: Path) -> bool:
+    try:
+        root_device = root.stat().st_dev
+    except OSError:
+        return False
+    for path in candidates:
+        try:
+            if path.stat().st_dev != root_device:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _has_journal(local: Path) -> bool:
+    return any(next(local.glob(pattern), None) is not None for pattern in JOURNAL_PATTERNS)
+
+
+def _journal_expected(job: SyncJob, job_state: Path) -> bool:
+    try:
+        marker = json.loads((job_state / JOURNAL_MARKER).read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return False
+    return isinstance(marker, dict) and marker.get("local") == str(job.local)
+
+
+def _require_known_journal(job: SyncJob, job_state: Path) -> None:
+    if not _journal_expected(job, job_state) or _has_journal(job.local):
+        return
+    raise SyncError(
+        f"sync database (.sync_*.db) is missing in {job.local} although an earlier "
+        "sync created it; is the right storage connected? Sync skipped. Press "
+        "'Reset sync database check' to intentionally start a fresh sync",
+        retryable=False,
+    )
+
+
+def _remember_journal(job: SyncJob, job_state: Path) -> None:
+    try:
+        if not _has_journal(job.local) or _journal_expected(job, job_state):
+            return
+        marker = job_state / JOURNAL_MARKER
+        temporary = marker.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps({"local": str(job.local)}) + "\n", encoding="utf-8")
+        temporary.replace(marker)
+    except OSError as err:
+        LOGGER.warning("[%s] could not record the sync database: %s", job.name, err)
+        return
+    LOGGER.info("[%s] sync database found; it is required for future syncs", job.name)
 
 
 def _write_exclude_file(excludes: list[str], job_state: Path) -> Path | None:

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.8
+
+- Add the optional `require_mount` job option; the job is skipped without
+  creating folders unless a mounted disk or share lies between `/media`,
+  `/share` or `/backup` and the local folder
+- Remember the `nextcloudcmd` sync database (`.sync_*.db`) once it exists and
+  skip the job if it disappears later, for example on an empty or wrong disk
+- Add a "Reset sync database check" MQTT button per job to intentionally start
+  a fresh sync
+
 ## 0.1.7
 
 - Make `exclude` optional so a new sync job can be saved without exclude

@@ -95,6 +95,15 @@ einbinden und erscheinen dann unter `/media/<Name>` bzw. `/share/<Name>`. Als
 Beispiel `/media/nc_usb/nextcloud`. So wird bei getrenntem Datentraeger nichts
 auf dem internen Speicher angelegt.
 
+`require_mount` ist optional und standardmaessig `false`. Mit `true` prueft die
+App vor jedem Lauf, ob zwischen `/media`, `/share` bzw. `/backup` und `local`
+ein eingehaengter Datentraeger oder eine Netzwerkfreigabe liegt, etwa
+`/media/nc_usb`. Ist das nicht der Fall, wird der Job ohne Abgleich und ohne
+Anlegen von Ordnern mit dem Fehler `storage is not mounted` uebersprungen und
+im naechsten Intervall erneut geprueft. Fuer Jobs auf externen Datentraegern
+sollte die Option aktiviert werden; fuer Ordner auf dem internen Speicher, etwa
+`/backup`, darf sie nicht gesetzt werden.
+
 `remote` ist ein Ordner innerhalb von Nextcloud. Der Nextcloud-Wurzelordner
 kann aus Sicherheitsgruenden nicht als Ziel verwendet werden. Der Ordner muss
 vor dem ersten Abgleich in Nextcloud angelegt werden.
@@ -118,6 +127,8 @@ Wenn MQTT verfuegbar ist, wird jeder Job als eigenes Geraet angelegt:
 - **Last successful sync**: Zeitpunkt des letzten erfolgreichen Laufs
 - **Consecutive failures**: Anzahl direkt aufeinanderfolgender Fehler
 - **Acknowledge issue**: quittiert die aktuelle Warnung oder den aktuellen Fehler
+- **Reset sync database check**: erlaubt nach einer fehlenden Sync-Datenbank
+  bewusst einen neuen Erstabgleich (siehe Synchronisationsverhalten)
 
 Der Statussensor enthaelt zusaetzlich unter anderem Laufzeit, Exitcode,
 naechsten Lauf und eine gekuerzte Fehlermeldung als Attribute.
@@ -147,9 +158,24 @@ nextcloud_sync/<job-id>/acknowledge
 geloeschte Dateien koennen sowohl lokal als auch in Nextcloud uebernommen
 werden. Die App implementiert bewusst keine simulierten Einwegmodi.
 
-`nextcloudcmd` legt im lokalen Sync-Verzeichnis eine versteckte Journaldatei
-an. Diese Datei gehoert zum Sync-Zustand und darf nicht manuell geloescht
-werden.
+`nextcloudcmd` legt im lokalen Sync-Verzeichnis eine versteckte
+Sync-Datenbank an, zum Beispiel `.sync_18a3a012baf9.db`. Diese Datei gehoert
+zum Sync-Zustand und darf nicht manuell geloescht werden.
+
+Sobald die App die Sync-Datenbank eines Jobs einmal gesehen hat, merkt sie sich
+das unter `/data/jobs/<job-id>/journal.json`. Fehlt die Datenbank spaeter im
+lokalen Ordner, etwa weil ein leerer oder falscher Datentraeger eingehaengt
+ist, wird nicht synchronisiert und der Fehler `sync database ... is missing`
+gemeldet. Diese Pruefung ist fuer alle Jobs aktiv. Wird `local` geaendert,
+beginnt sie fuer den neuen Ordner von vorn.
+
+Soll bewusst neu begonnen werden, etwa mit einem neuen Datentraeger, setzt der
+Button **Reset sync database check** die Pruefung zurueck. Der naechste Lauf
+ist dann ein Erstabgleich. Der Button sendet `PRESS` an:
+
+```text
+nextcloud_sync/<job-id>/reset_journal
+```
 
 Vor dem ersten Start sollte ein unabhaengiges Backup vorhanden sein. Der erste
 Abgleich sollte mit einem kleinen Testordner durchgefuehrt und im App-Protokoll

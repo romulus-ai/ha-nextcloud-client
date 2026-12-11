@@ -81,6 +81,15 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.syncs[0].upload_limit, 0)
         self.assertEqual(config.syncs[0].download_limit, 0)
         self.assertEqual(config.syncs[0].exclude, [])
+        self.assertFalse(config.syncs[0].require_mount)
+
+    def test_reads_require_mount(self) -> None:
+        job = self._job()
+        job["require_mount"] = True
+
+        config = load_config(str(self._write([job])), allowed_roots=(self.root,))
+
+        self.assertTrue(config.syncs[0].require_mount)
 
     def test_rejects_duplicate_ids(self) -> None:
         with self.assertRaisesRegex(ValueError, "duplicate sync id"):

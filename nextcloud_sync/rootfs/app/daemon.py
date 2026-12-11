@@ -40,6 +40,7 @@ class NextcloudDaemon:
             enabled=self._config.mqtt_enabled,
             discovery_prefix=self._config.mqtt_discovery_prefix,
             acknowledge_issue=self._acknowledge_issue,
+            reset_journal_check=self._reset_journal_check,
         )
         for job in self._config.syncs:
             self._statuses.ensure(job)
@@ -233,6 +234,19 @@ class NextcloudDaemon:
 
         self._mqtt.publish_state(job_id, state)
         LOGGER.info("[%s] sync issue acknowledged", previous.get("name", job_id))
+
+    def _reset_journal_check(self, job_id: str) -> None:
+        try:
+            name = self._statuses.get(job_id).get("name", job_id)
+        except KeyError:
+            return
+        if self._runner.reset_journal_check(job_id):
+            LOGGER.info(
+                "[%s] sync database check reset; the next run may start a fresh sync",
+                name,
+            )
+        else:
+            LOGGER.info("[%s] sync database check was not active", name)
 
     def _install_signal_handlers(self) -> None:
         def stop(_signum: int, _frame: object) -> None:

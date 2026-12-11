@@ -36,11 +36,13 @@ class MqttStatusPublisherTest(unittest.TestCase):
                 "consecutive_failures": 1,
             }
             acknowledged: list[str] = []
+            reset: list[str] = []
             publisher = MqttStatusPublisher(
                 enabled=True,
                 discovery_prefix="homeassistant",
                 known_jobs_path=root / "mqtt_jobs.json",
                 acknowledge_issue=acknowledged.append,
+                reset_journal_check=reset.append,
             )
             client = FakeMqttClient()
             publisher._client = client
@@ -52,12 +54,22 @@ class MqttStatusPublisherTest(unittest.TestCase):
             topics = [message[0] for message in client.messages]
             self.assertIn("nextcloud_sync/availability", topics)
             self.assertIn("nextcloud_sync/backup/state", topics)
-            self.assertEqual(sum(topic.endswith("/config") for topic in topics), 5)
+            self.assertEqual(sum(topic.endswith("/config") for topic in topics), 6)
             self.assertIn(
                 "homeassistant/button/nextcloud_sync_backup_acknowledge/config",
                 topics,
             )
-            self.assertEqual(client.subscriptions, ["nextcloud_sync/backup/acknowledge"])
+            self.assertIn(
+                "homeassistant/button/nextcloud_sync_backup_reset_journal/config",
+                topics,
+            )
+            self.assertEqual(
+                client.subscriptions,
+                [
+                    "nextcloud_sync/backup/acknowledge",
+                    "nextcloud_sync/backup/reset_journal",
+                ],
+            )
             discovery = [
                 json.loads(payload)
                 for topic, payload, _retain in client.messages
@@ -110,6 +122,18 @@ class MqttStatusPublisherTest(unittest.TestCase):
                 ),
             )
             self.assertEqual(acknowledged, ["backup"])
+            self.assertEqual(reset, [])
+
+            publisher._on_message(
+                client,
+                None,
+                SimpleNamespace(
+                    topic="nextcloud_sync/backup/reset_journal",
+                    payload=b"PRESS",
+                ),
+            )
+            self.assertEqual(reset, ["backup"])
+            self.assertEqual(acknowledged, ["backup"])
 
     def test_disabled_mqtt_removes_previous_discovery(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -126,7 +150,7 @@ class MqttStatusPublisherTest(unittest.TestCase):
             publisher._on_connect(client, None, None, 0)
 
             removed = [topic for topic, payload, _retain in client.messages if payload == ""]
-            self.assertEqual(len(removed), 5)
+            self.assertEqual(len(removed), 6)
             stored = json.loads(known_jobs.read_text(encoding="utf-8"))
             self.assertEqual(stored["jobs"], [])
 

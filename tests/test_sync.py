@@ -309,6 +309,114 @@ class SyncRunnerTest(unittest.TestCase):
         self.assertFalse((self.root / "usb_disk").exists())
         self.assertFalse(marker.exists())
 
+    def _mount_runner(self, mountinfo: str | None, executable: Path) -> SyncRunner:
+        mountinfo_path = self.root / "mountinfo"
+        if mountinfo is not None:
+            mountinfo_path.write_text(mountinfo, encoding="utf-8")
+        return SyncRunner(
+            self._config(max_retries=2),
+            threading.Event(),
+            state_dir=self.root / "state",
+            executable=str(executable),
+            allowed_roots=(self.root,),
+            mountinfo_path=mountinfo_path,
+        )
+
+    def _mountinfo_line(self, mount_point: Path) -> str:
+        escaped = str(mount_point).replace(" ", "\\040")
+        return f"36 35 8:1 / {escaped} rw,relatime - ext4 /dev/sda1 rw\n"
+
+    def test_require_mount_skips_unmounted_storage_without_creating_folders(self) -> None:
+        called = self.root / "called"
+        disk = self.root / "usb disk"
+        disk.mkdir()
+        job = self._job()
+        job.local = disk / "nextcloud"
+        job.require_mount = True
+        runner = self._mount_runner(
+            self._mountinfo_line(self.root), self._script(f"touch '{called}'\n")
+        )
+
+        with self.assertRaisesRegex(SyncError, "storage is not mounted") as raised:
+            runner.run_job(job)
+
+        self.assertFalse(raised.exception.retryable)
+        self.assertFalse(job.local.exists())
+        self.assertFalse(called.exists())
+
+    def test_require_mount_accepts_mounted_storage(self) -> None:
+        disk = self.root / "usb disk"
+        disk.mkdir()
+        job = self._job()
+        job.local = disk / "nextcloud"
+        job.require_mount = True
+        runner = self._mount_runner(self._mountinfo_line(disk), self._script("exit 0\n"))
+
+        runner.run_job(job)
+
+        self.assertTrue(job.local.is_dir())
+
+    def test_require_mount_falls_back_to_device_comparison(self) -> None:
+        job = self._job()
+        job.require_mount = True
+        runner = self._mount_runner(None, self._script("exit 0\n"))
+        root_device = self.root.stat().st_dev
+
+        def fake_stat(path: Path, *args: object, **kwargs: object) -> object:
+            result = os.stat(path, *args, **kwargs)
+            if Path(path) == self.local:
+                return os.stat_result((*result[:2], root_device + 1, *result[3:]))
+            return result
+
+        with self.assertRaisesRegex(SyncError, "storage is not mounted"):
+            runner.run_job(job)
+        with patch("pathlib.Path.stat", autospec=True, side_effect=fake_stat):
+            runner.run_job(job)
+
+    def test_records_sync_database_and_requires_it_afterwards(self) -> None:
+        called = self.root / "called"
+        executable = self._script(
+            f"touch '{called}'\n"
+            "touch \"$(dirname \"$0\")/local/.sync_18a3a012baf9.db\"\n"
+        )
+        runner = SyncRunner(
+            self._config(),
+            threading.Event(),
+            state_dir=self.root / "state",
+            executable=str(executable),
+        )
+        job = self._job()
+
+        runner.run_job(job)
+        self.assertTrue((self.root / "state" / "test" / "journal.json").exists())
+
+        (job.local / ".sync_18a3a012baf9.db").unlink()
+        called.unlink()
+        with self.assertRaisesRegex(SyncError, "sync database") as raised:
+            runner.run_job(job)
+        self.assertFalse(raised.exception.retryable)
+        self.assertFalse(called.exists())
+
+        self.assertTrue(runner.reset_journal_check("test"))
+        self.assertFalse(runner.reset_journal_check("test"))
+        runner.run_job(job)
+        self.assertTrue(called.exists())
+
+    def test_ignores_recorded_sync_database_after_local_path_change(self) -> None:
+        state = self.root / "state" / "test"
+        state.mkdir(parents=True)
+        (state / "journal.json").write_text(
+            json.dumps({"local": str(self.root / "old")}), encoding="utf-8"
+        )
+        runner = SyncRunner(
+            self._config(),
+            threading.Event(),
+            state_dir=self.root / "state",
+            executable=str(self._script("exit 0\n")),
+        )
+
+        runner.run_job(self._job())
+
 
 if __name__ == "__main__":
     unittest.main()
