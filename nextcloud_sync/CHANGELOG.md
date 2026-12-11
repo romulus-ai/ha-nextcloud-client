@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Make `upload_limit` and `download_limit` optional so a new sync job can be
+  saved without entering bandwidth limits; an empty value means unlimited
+
 ## 0.1.5
 
 - Start the app even if the storage of a sync job is not available, for example

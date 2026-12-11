@@ -103,7 +103,7 @@ vor dem ersten Abgleich in Nextcloud angelegt werden.
 Sekunden betragen.
 
 `upload_limit` und `download_limit` begrenzen die Uebertragungsrate in KB/s.
-Der Wert `0` bedeutet unbegrenzt.
+Beide Felder sind optional, leer oder `0` bedeutet unbegrenzt.
 
 `exclude` ist eine Liste von Ausschlussmustern im Format des Nextcloud Desktop
 Clients. Eine leere Liste `[]` deaktiviert benutzerdefinierte Ausschluesse.

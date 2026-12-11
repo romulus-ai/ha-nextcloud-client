@@ -68,6 +68,16 @@ class ConfigTest(unittest.TestCase):
 
         self.assertTrue(config.debug)
 
+    def test_bandwidth_limits_default_to_unlimited(self) -> None:
+        job = self._job()
+        del job["upload_limit"]
+        del job["download_limit"]
+
+        config = load_config(str(self._write([job])), allowed_roots=(self.root,))
+
+        self.assertEqual(config.syncs[0].upload_limit, 0)
+        self.assertEqual(config.syncs[0].download_limit, 0)
+
     def test_rejects_duplicate_ids(self) -> None:
         with self.assertRaisesRegex(ValueError, "duplicate sync id"):
             load_config(
