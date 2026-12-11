@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Make `exclude` optional so a new sync job can be saved without exclude
+  patterns; only `id`, `name`, `enabled`, `local` and `remote` are required
+
 ## 0.1.6
 
 - Make `upload_limit` and `download_limit` optional so a new sync job can be

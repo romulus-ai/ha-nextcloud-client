@@ -1,5 +1,5 @@
 name: Nextcloud Sync
-version: "0.1.6"
+version: "0.1.7"
 slug: nextcloud_sync
 description: Synchronize Home Assistant folders with Nextcloud using nextcloudcmd
 url: https://github.com/romulus-ai/ha-nextcloud-client/tree/main/nextcloud_sync
@@ -54,4 +54,4 @@ schema:
       upload_limit: int(0,)?
       download_limit: int(0,)?
       exclude:
-        - str
+        - str?

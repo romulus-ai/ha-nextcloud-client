@@ -106,7 +106,8 @@ Sekunden betragen.
 Beide Felder sind optional, leer oder `0` bedeutet unbegrenzt.
 
 `exclude` ist eine Liste von Ausschlussmustern im Format des Nextcloud Desktop
-Clients. Eine leere Liste `[]` deaktiviert benutzerdefinierte Ausschluesse.
+Clients. Das Feld ist optional, leer oder `[]` deaktiviert benutzerdefinierte
+Ausschluesse.
 
 ## Sensoren
 
